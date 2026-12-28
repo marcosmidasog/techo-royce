@@ -43,33 +43,40 @@ const deal = (points, groups) => Array.from({ length: groups }, (_, g) => points
 const times = [6, 8, 4, 6, 8, 24 / 5]
 const twinkle = g => `style="animation-duration:${times[g % times.length]}s;animation-delay:-${(g * 1.7).toFixed(1)}s"`
 
-const big = deal(place(84, 34), 9)
-const mid = deal(place(560, 13), 10)
-const small = deal(place(1250, 7), 4)
+const big = deal(place(84, 34), 6)
+const mid = deal(place(560, 13), 6)
+const smallPoints = place(1250, 7)
+const small = [...deal(smallPoints.slice(0, 625), 2), ...deal(smallPoints.slice(625), 6)]
 
 // Punto desenfocado: el mismo trazo apilado, de ancho y tenue a estrecho. Imita un
 // desenfoque gaussiano sin filtros, que la app tendría que recalcular en cada fotograma.
-const SOFT_SMALL = [[2.4, 0.04], [1.1, 0.09], [0, 0.2]]
-const SOFT_MID = [[3.8, 0.035], [2.1, 0.08], [0.8, 0.17], [0, 0.26]]
-const soft = (id, d, color, size, layers) =>
+const SOFT_SMALL = [[1.7, 0.08], [0, 0.23]]
+const SOFT_MID = [[3, 0.06], [1.2, 0.18], [0, 0.31]]
+const soft = (id, d, color, size, layers, motion) =>
   layers
     .map(([extra, opacity], i) => {
-      const paint = `stroke="${color}" stroke-width="${(size + extra).toFixed(1)}" opacity="${opacity}"`
+      const move = motion ? ` class="k${Math.round(opacity * 100)}" ${motion}` : ''
+      const paint = `stroke="${color}" stroke-width="${(size + extra).toFixed(1)}" stroke-opacity="${opacity}"${move}`
       return i === 0 ? `<g ${paint}><path id="${id}" d="${d}"/></g>` : `<use href="#${id}" ${paint}/>`
     })
     .join('')
+// Un fotograma clave por cada opacidad: así ningún grupo necesita su propia capa.
+const levels = [...new Set([...SOFT_SMALL, ...SOFT_MID].map(([, opacity]) => Math.round(opacity * 100)))]
+const KEYS = levels
+  .map(k => `.k${k}{animation:k${k} 8s ease-in-out infinite}\n@keyframes k${k}{0%,100%{stroke-opacity:${k / 100}}50%{stroke-opacity:${(k * 0.0009).toFixed(4)}}}`)
+  .join('\n')
 
-const smallStars = small
-  .map((p, g) => `<g${g % 2 ? ` class="t" ${twinkle(g + 1)}` : ''}>${soft(`p${g}`, dots(p), '#c9d8ff', [0.8, 1, 1.1, 0.9][g], SOFT_SMALL)}</g>`)
-  .join('')
+// La app redibuja la escena entera en cada fotograma, y animar opacity en un grupo crea una
+// capa a pantalla completa. Por eso aquí se anima stroke-opacity y fill-opacity.
+const GROUPS = 6
+const smallPart = (p, g, motion) => soft(`p${g}`, dots(p), '#c9d8ff', [0.8, 1, 1.1, 0.9][g % 4], SOFT_SMALL, motion)
+const midPart = (p, g, motion) => soft(`q${g}`, dots(p), '#d6e2ff', [1.2, 1.4, 1.7][g % 3], SOFT_MID, motion)
+const bigPart = p => p.map(([x, y]) => `<use href="#s${(x + y) % 3}" x="${x}" y="${y}"/>`).join('')
 
-const midStars = mid
-  .map((p, g) => `<g class="t" ${twinkle(g)}>${soft(`q${g}`, dots(p), '#d6e2ff', [1.2, 1.4, 1.7][g % 3], SOFT_MID)}</g>`)
-  .join('')
-
-const bigStars = big
-  .map((p, g) => `<g class="b" ${twinkle(g + 3)}>${p.map(([x, y]) => `<use href="#s${(x + y) % 3}" x="${x}" y="${y}"/>`).join('')}</g>`)
-  .join('')
+const stillStars = small.slice(0, 2).map((p, g) => smallPart(p, g)).join('')
+const movingStars = Array.from({ length: GROUPS }, (_, g) =>
+  `${smallPart(small[g + 2], g + 2, twinkle(g))}${midPart(mid[g], g, twinkle(g))}<g class="b" ${twinkle(g)}>${bigPart(big[g])}</g>`,
+).join('')
 
 // Resplandor desenfocado: caída gaussiana en 16 pasos, sin borde visible.
 const softStops = Array.from({ length: 17 }, (_, i) => {
@@ -81,7 +88,7 @@ const softStops = Array.from({ length: 17 }, (_, i) => {
 // Tela: una baldosa de hilos cruzados con brillo irregular. Solo vectores: la app deja
 // quieta toda la escena si lleva filtros de luz (feDiffuseLighting, feSpecularLighting).
 const TILE = 192
-const LEVELS = [0.25, 0.5, 0.75, 1]
+const LEVELS = [0.009, 0.018, 0.027, 0.036]
 const threads = LEVELS.map(() => '')
 for (const way of ['h', 'v']) {
   for (let row = 1; row < TILE; row += 3) {
@@ -94,17 +101,16 @@ for (const way of ['h', 'v']) {
   }
 }
 const CLOTH = `<pattern id="cloth" width="${TILE}" height="${TILE}" patternUnits="userSpaceOnUse"><g fill="none" stroke="#6685e6" stroke-width="1.6">${threads
-  .map((d, i) => `<path d="${d}" opacity="${LEVELS[i]}"/>`)
+  .map((d, i) => `<path d="${d}" stroke-opacity="${LEVELS[i]}"/>`)
   .join('')}</g></pattern>`
 
 const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${WIDTH} ${HEIGHT}" preserveAspectRatio="xMidYMid slice">
 <style>
-.t{animation:t 8s ease-in-out infinite}
 .b{animation:b 8s ease-in-out infinite}
+${KEYS}
 .g{animation:g ${LOOP}s ease-in-out infinite}
-@keyframes t{0%,100%{opacity:1}50%{opacity:.08}}
-@keyframes b{0%,100%{opacity:1}50%{opacity:.12}}
-@keyframes g{0%,100%{opacity:1}50%{opacity:.35}}
+@keyframes b{0%,100%{fill-opacity:1}50%{fill-opacity:.09}}
+@keyframes g{0%,100%{fill-opacity:1}50%{fill-opacity:.35}}
 </style>
 <defs>
 <radialGradient id="halo"><stop offset="0" stop-color="#e6eeff" stop-opacity=".66"/><stop offset=".16" stop-color="#d8e4ff" stop-opacity=".54"/><stop offset=".36" stop-color="#bccfff" stop-opacity=".21"/><stop offset=".62" stop-color="#9dbcff" stop-opacity=".06"/><stop offset="1" stop-color="#8fb2ff" stop-opacity="0"/></radialGradient>
@@ -115,11 +121,10 @@ ${CLOTH}
 <g id="s2"><circle r="7.5" fill="url(#halo)"/></g>
 </defs>
 <rect width="${WIDTH}" height="${HEIGHT}" fill="${BLUE}"/>
-<ellipse class="g" cx="30" cy="700" rx="420" ry="480" fill="url(#side)"/>
-<ellipse class="g" style="animation-delay:-9s" cx="0" cy="150" rx="380" ry="400" fill="url(#side)"/>
-<rect width="${WIDTH}" height="${HEIGHT}" fill="url(#cloth)" opacity=".036"/>
-<g fill="none" stroke-linecap="round">${smallStars}${midStars}</g>
-${bigStars}
+<g class="g"><ellipse cx="30" cy="700" rx="420" ry="480" fill="url(#side)"/>
+<ellipse cx="0" cy="150" rx="380" ry="400" fill="url(#side)"/></g>
+<rect width="${WIDTH}" height="${HEIGHT}" fill="url(#cloth)"/>
+<g fill="none" stroke-linecap="round">${stillStars}${movingStars}</g>
 </svg>`
 
 const out = fileURLToPath(new URL('../hooks/scene.ts', import.meta.url))
