@@ -1,0 +1,6 @@
+{
+  "name": "mis-temas",
+  "description": "Temas propios para Claude",
+  "owner": { "name": "marcosmidasog" },
+  "plugins": [{ "name": "techo-royce", "source": "./" }]
+}
